@@ -9,7 +9,7 @@ set "CORE=/nologo /platform:x64 /codepage:65001 /optimize+ /target:winexe /lib:%
 "%CSC%" /nologo /platform:x64 /out:bin\IconMaker.exe src\Icon.cs || goto failed
 bin\IconMaker.exe bin\Logo.ico || goto failed
 set "APP=%CORE% /win32icon:bin\Logo.ico /resource:bin\Logo.ico,Logo.ico /resource:src\Main.xaml,Main.xaml"
-set "FILES=src\App.cs src\Api.cs src\Native.cs src\Store.cs src\Dialogs.cs src\Library.cs src\Reference.cs src\Artists.cs"
+set "FILES=src\App.cs src\Api.cs src\Native.cs src\Store.cs src\Dialogs.cs src\TextCopy.cs src\Library.cs src\Reference.cs src\Artists.cs"
 "%CSC%" %APP% /out:bin\NAIStudio.exe %FILES% || goto failed
 if /i "%~1"=="app" goto success
 "%CSC%" %CORE% /win32icon:bin\Logo.ico /resource:bin\NAIStudio.exe,NAIStudio.exe /resource:bin\Logo.ico,Logo.ico /out:bin\NAIStudio-Setup-x64.exe src\Setup.cs || goto failed

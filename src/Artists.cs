@@ -548,7 +548,7 @@ namespace NAIStudio
                     var copy=ActionButton(scene?"复制词":"复制串",()=>CopyText(w,item.Tags,help),"Quiet");
                     var more=ActionButton("···",null,"Quiet");
                     more.Margin=new Thickness(0);
-                    more.ToolTip="查看大图、复制卡片、导出或删除";
+                    more.ToolTip="查看例图和原文、复制卡片、导出或删除";
                     var menu=new ContextMenu { FontFamily=Main.FontFamily, FontSize=15 };
                     Action<string,Action> addMenu=(label,action)=>{
                         var mi=new MenuItem { Header=label,Padding=new Thickness(9,6,14,6) };
@@ -556,6 +556,7 @@ namespace NAIStudio
                         menu.Items.Add(mi);
                     };
                     if(image!=null) addMenu("查看完整例图",()=>ViewExample(w,lib.Picture(item).Bitmap));
+                    addMenu("查看与复制原文",()=>MakeCopyWindow(w,item.Tags).ShowDialog());
                     addMenu("复制卡片",()=>{
                         var clone=item.Draft();
                         clone.Name=clone.Name+" 副本";

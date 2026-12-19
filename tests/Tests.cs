@@ -584,12 +584,30 @@ namespace NAIStudio
             using(var server=new Fixture(png))
             {
                 address.Text=server.Url+NativeSpec.Route;
-                password.Password=token;
+                password.Password="Bearer "+token;
+                Check(Descendants<TextBlock>(panel).Single(x=>x.Name=="LocalKeyState").Text.Contains("Bearer"),"detect pasted Bearer locally");
                 var save=Descendants<Button>(panel).Single(x=>(string)x.Content=="保存设置");
                 Click(Descendants<Button>(panel).Single(x=>(string)x.Content=="测试网络"));
                 for(int n=0;n<200 && !save.IsEnabled;n++) Pump(Task.Delay(20).ContinueWith(t=>true));
-                Check(Descendants<TextBlock>(panel).Single(x=>x.Name=="ConnectionStatus").Text.Contains("要求登录"),"identify unauthenticated redirect to login without following it");
-                Check(server.Heads==1 && server.Posts==0 && server.Error=="" && Descendants<TextBlock>(panel).Any(x=>x.Text.Contains("HTTP 302")),"native network probe is anonymous HEAD, no generation or redirect");
+                var status=Descendants<TextBlock>(panel).Single(x=>x.Name=="ConnectionStatus");
+                Check(status.Text.Contains("网络可达") && status.Text.Contains("匿名检查") && status.Text.Contains("登录页") &&
+                      !status.Text.Contains("要求登录") && !status.Text.Contains(token),"identify anonymous login redirect without requiring a session");
+                password.Password=token;
+                Check(Descendants<TextBlock>(panel).Single(x=>x.Name=="LocalKeyState").Text.Contains("不会发送或验证"),"filled key is not authenticated by the network test");
+                directory.Text=@"D:\NAI工作台";
+                Check(!Descendants<TextBlock>(panel).Any(x=>x.Text.StartsWith("地址已变化")),"no obsolete key warning after refilling");
+                Capture(w,"network-302");
+                directory.Text=savedFolder;
+                proxy.IsChecked=true;
+                Check(!status.Text.Contains("302"),"changing network settings clears stale result");
+                proxy.IsChecked=false;
+                password.Password="Authorization: Bearer "+token;
+                Check(Api.CleanKey(password.Password)==token,"avoid duplicate authorization prefix");
+                bool blocked=false;
+                try { NativeSpec.Root("https://provider.invalid/login"); } catch(ServiceException){ blocked=true; }
+                Check(blocked,"reject the website login URL as native base");
+                Check(Api.ProbeResult(405,false,true).Contains("不支持 HEAD") && Api.ProbeResult(401,false,false).Contains("匿名访问") && Api.ProbeResult(503,false,false).Contains("暂时出错"),"other HEAD statuses are distinct from POST failures");
+                Check(server.Heads==1 && server.Posts==0 && server.Error=="" && server.Unexpected==0 && save.IsEnabled,"native network probe is anonymous HEAD, no generation or redirect");
                 Click(save);
                 Check(conf.Native && conf.Active.BaseUrl==server.Url && conf.Active.Models.Count==4 && store.Key()==token &&
                     conf.Active.Selected=="nai-diffusion-5-full" && !conf.Active.UseProxy,"native preset selection and route without /models");
@@ -661,6 +679,43 @@ namespace NAIStudio
                 server.NativeReply=Encoding.UTF8.GetBytes("<html>login</html>");
                 Pump(Draw(ui));
                 Check(server.Posts==before+2 && ((TextBlock)ui.Main.FindName("Status")).Text.Contains("ZIP"),"login HTML is not treated as an image");
+                ui.Attach(null);
+                server.NativeReply=Archive(png,1);
+                var statusLine=(TextBlock)ui.Main.FindName("Status");
+                var copy=(Button)ui.Main.FindName("CopyApiHelp");
+                int preRedirect=server.Posts;
+                int prior=store.Gallery.Count;
+                server.Code=302;
+                server.NativeLocation="/login?next="+token;
+                Pump(Draw(ui));
+                Check(server.Posts==preRedirect+1 && server.Unexpected==0 && server.Error=="" && store.Gallery.Count==prior &&
+                    statusLine.Text.Contains("POST") && statusLine.Text.Contains("HTTP 302") && statusLine.Text.Contains("登录页") &&
+                    !statusLine.Text.Contains(token) && copy.Visibility==Visibility.Visible,"POST login redirect is actionable, never followed and no fallback");
+                Capture(ui.Main,"generate-302",1174,798);
+                var problem=(NativeRequestException)Api.NativeRedirect(302,new Uri(server.Url),new Uri(server.NativeLocation,UriKind.Relative));
+                Check(problem.Report.Contains("POST /ai/generate-image") && problem.Report.Contains("302") && !problem.Report.Contains(token) &&
+                    !problem.Report.Contains(server.Url) && !problem.Report.Contains("next=") && !problem.Report.Contains("sunset"),"support text excludes secrets, prompt, site and redirect target");
+                server.Code=307;
+                server.NativeLocation="/new-route?next="+token;
+                Pump(Draw(ui));
+                Check(server.Posts==preRedirect+2 && server.Unexpected==0 && statusLine.Text.Contains("307") &&
+                    !statusLine.Text.Contains("登录页") && !statusLine.Text.Contains(token),"route changes are distinct from login redirects");
+                foreach(int code in new[]{401,403})
+                {
+                    server.Code=code;
+                    Pump(Draw(ui));
+                    Check(statusLine.Text.Contains("POST") && statusLine.Text.Contains(code.ToString()) && copy.Visibility==Visibility.Visible,"authenticated native HTTP "+code+" guidance");
+                }
+                server.Code=200;
+                server.NativeMime="text/html";
+                server.NativeReply=Encoding.UTF8.GetBytes("<html>"+token+"</html>");
+                Pump(Draw(ui));
+                Check(statusLine.Text.Contains("网页") && !statusLine.Text.Contains(token) && copy.Visibility==Visibility.Visible,"HTML login page is not printed or saved");
+                server.NativeMime="application/zip";
+                server.NativeReply=Archive(png,1);
+                server.Code=201;
+                Pump(Draw(ui));
+                Check(server.Posts==preRedirect+6 && server.Unexpected==0 && store.Gallery.Count==prior+1 && copy.Visibility==Visibility.Collapsed && statusLine.Text.Contains("画好了"),"new successful generation clears prior support action");
                 foreach(var bad in new[]{Archive(png,0),Archive(png,17),new byte[]{80,75,3,4,1}})
                 {
                     bool rejected=false;
@@ -684,10 +739,71 @@ namespace NAIStudio
                     Store.Unlock(conf.NativeSite)==token && ((Image)ui.Main.FindName("RefImage")).Source==null,"switch back restores chat favorites, model and key without retaining reference");
             }
         }
+        static void CopyChecks()
+        {
+            // Never touch the interactive Windows clipboard in the test suite.
+            var store=new Store(Path.Combine(home,"copy"));
+            var ui=new Studio(store,false);
+            const string tags="1.2::artist sample::,  雪景，星空 ✨\r\n  second line, 0.7::水彩::  ";
+            string wrote="",feedback="";
+            int calls=0;
+            Window fallback=null;
+            ui.ShowCopyWindow=w=>fallback=w;
+            ui.WriteText=(w,text)=>{
+                if(++calls==1) throw new System.Runtime.InteropServices.ExternalException();
+                if(calls<4) return false;
+                wrote=text; return true;
+            };
+            var pending=ui.CopyAsync(ui.Main,tags,t=>feedback=t);
+            Check(!pending.IsCompleted && feedback.Contains("重试"),"busy clipboard yields without blocking the UI");
+            Check(Pump(pending) && calls==4 && wrote==tags && fallback==null && feedback.Contains("已复制"),"recover from clipboard contention, preserving all Unicode and whitespace");
+            ui.WriteText=(w,text)=>{if(text=="older")return false; wrote=text;return true;};
+            var earlier=ui.CopyAsync(ui.Main,"older",t=>feedback=t);
+            Check(Pump(ui.CopyAsync(ui.Main,"latest",t=>feedback=t)) && !Pump(earlier) && wrote=="latest" && fallback==null,"latest click supersedes an older queued copy");
+            var owner=ui.MakeArtists();
+            calls=0;
+            ui.WriteText=(w,text)=>{ ++calls; return false; };
+            var closing=ui.CopyAsync(owner,"leave",t=>feedback=t);
+            owner.Close();
+            Check(!Pump(closing) && calls==1 && fallback==null,"closing a window cancels its pending copy");
+            calls=0;
+            Check(!Pump(ui.CopyAsync(ui.Main,tags,t=>feedback=t)) && calls==8 && fallback!=null && !feedback.Contains("已复制"),"persistent clipboard failure gets one selectable text window after bounded retries");
+            Capture(fallback,"copy-manual");
+            var root=(FrameworkElement)fallback.Content;
+            var textBox=Descendants<TextBox>(root).Single(b=>b.Name=="CopySource");
+            Check(textBox.IsReadOnly && textBox.SelectedText==tags && Descendants<Button>(root).Any(b=>b.Content as string=="另存为 TXT"),"read-only fallback selects the full text and offers TXT export");
+            ui.WriteText=(w,text)=>{wrote=text;return true;};
+            Click(Descendants<Button>(root).Single(b=>b.Name=="RetryCopy"));
+            Check(wrote==tags && (fallback.Tag as string)=="copied","manual retry copies exact original string");
+            string txt=Path.Combine(home,"手动复制.txt");
+            Studio.SaveCopyText(txt,tags);
+            Check(File.ReadAllBytes(txt).SequenceEqual(Encoding.UTF8.GetBytes(tags)),"TXT fallback preserves raw UTF-8 content");
+            var style=new ArtistMix{Name="示例画风",Tags=tags,Note="private note"};
+            var scene=new ArtistMix{Name="示例场景",Tags="sky, ocean",Note="private note"};
+            store.Artists.Save(style);store.Scenes.Save(scene);
+            foreach(bool isScene in new[]{false,true})
+            {
+                wrote="";
+                var library=ui.MakeArtists(isScene);
+                Capture(library,isScene?"copy-scenes":"copy-artists");
+                var body=(FrameworkElement)library.Content;
+                Click(Descendants<Button>(body).First(b=>b.Content as string==(isScene?"复制词":"复制串")));
+                Check(wrote==(isScene?scene.Tags:tags) && ui.Message()=="" && Descendants<TextBlock>(body).Any(t=>t.Text.Contains("已复制到剪贴板")),"copy card text without notes, applying it or generating");
+            }
+            ui.ApplyMix(style);
+            var preview=ui.MakePreview();
+            Capture(preview,"copy-preview");
+            wrote="";
+            Click(Descendants<Button>((FrameworkElement)preview.Content).First(b=>b.Content as string=="复制文字"));
+            Check(wrote==tags,"preview copies exact weights and line breaks");
+            string longText=new string('海',49998)+"🐟";
+            Check(Pump(ui.CopyAsync(ui.Main,longText,t=>feedback=t)) && wrote==longText,"long Unicode artist string is not truncated");
+        }
         static void Run(Store db,Studio ui)
         {
             SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext());
             string file=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"NAIStudio-Setup-x64.exe");
+            CopyChecks();
             InstallerChecks(file);
             var pack=new Package(file,Path.Combine(home,"installation"),Path.Combine(home,"desktop"),Path.Combine(home,"start"));
             Capture(Setup.Page(pack,false),"install");
@@ -826,7 +942,8 @@ namespace NAIStudio
             public volatile string Error="";
             public volatile bool Delay;
             public volatile int Code=200;
-            public int Gets,Posts,Heads;
+            public int Gets,Posts,Heads,Unexpected;
+            public string NativeLocation="/login",NativeMime="application/zip";
             public byte[] NativeReply;
             public Dictionary<string,object> NativeBody;
             public Fixture(byte[] data)
@@ -888,9 +1005,15 @@ namespace NAIStudio
                             NativeBody=Json.Parse<Dictionary<string,object>>(Encoding.UTF8.GetString(request));
                             Interlocked.Increment(ref Posts);
                             var zip=NativeReply;
-                            Write(stream,"HTTP/1.1 "+Code+" Reply\r\nContent-Type: application/zip\r\nContent-Length: "+zip.Length+"\r\nConnection: close\r\n\r\n");
+                            if(Code>=300 && Code<400)
+                            {
+                                Write(stream,"HTTP/1.1 "+Code+" Redirect\r\nLocation: "+NativeLocation+"\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                                return;
+                            }
+                            Write(stream,"HTTP/1.1 "+Code+" Reply\r\nContent-Type: "+NativeMime+"\r\nContent-Length: "+zip.Length+"\r\nConnection: close\r\n\r\n");
                             stream.Write(zip,0,zip.Length); return;
                         }
+                        if(start.Contains("/login") || start.Contains("/new-route")) Interlocked.Increment(ref Unexpected);
                         bool image=start.StartsWith("GET /picture");
                         if(image)
                         {

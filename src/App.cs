@@ -55,6 +55,7 @@ namespace NAIStudio
         Entry current;
         CancellationTokenSource job;
         string phase;
+        string apiReport;
         Stopwatch watch;
         DispatcherTimer ticker;
         T Get<T>(string name) where T:FrameworkElement { return (T)Main.FindName(name); }
@@ -77,6 +78,8 @@ namespace NAIStudio
         {
             var label = Label("Status");
             label.Foreground = error ? Brushes.Firebrick : Color("Sub");
+            Btn("CopyApiHelp").Visibility=Visibility.Collapsed;
+            apiReport=null;
             label.Text = text;
             label.ToolTip = text;
         }
@@ -129,6 +132,13 @@ namespace NAIStudio
             Combo("Size").SelectionChanged += (s,e) => ParamLabel();
             Combo("Amount").SelectionChanged += (s,e) => ParamLabel();
             Btn("Preview").Click += (s,e) => Preview();
+            Btn("CopyApiHelp").Click+=async (s,e)=>{
+                var report=apiReport;
+                if(String.IsNullOrEmpty(report)) return;
+                var button=Btn("CopyApiHelp");
+                if(await CopyAsync(Main,report,t=>{ if(report==apiReport) button.Content=t; }) && report==apiReport)
+                    button.Content="已复制排查说明 · 不含密钥";
+            };
             Btn("Go").Click += async (s,e) => {
                 if(job != null) { job.Cancel(); Label("GoLabel").Text="正在取消…"; Btn("Go").IsEnabled=false; return; }
                 await Draw();
@@ -361,6 +371,13 @@ namespace NAIStudio
                 else Status("画好了，已保存 "+saved+" 张。点击图片可放大。");
             }
             catch(OperationCanceledException) { Status("已取消等待，保留已保存的 "+saved+" 张。站点仍可能计费。"); }
+            catch(NativeRequestException ex)
+            {
+                Status(ex.Message,true);
+                apiReport=ex.Report;
+                Btn("CopyApiHelp").Content="复制给站方的排查说明";
+                Btn("CopyApiHelp").Visibility=Visibility.Visible;
+            }
             catch(Exception ex) { Status((saved==0?"":"已保存 "+saved+" 张。")+Friendly.Error(ex),true); }
             finally { Busy(false); job.Dispose(); job=null; }
         }

@@ -1,6 +1,6 @@
 # NAIStudio · NAI 傻瓜工作台
 
-**1.4.0 · Windows x64 · C# / WPF · .NET Framework 4.8 · [MIT](LICENSE)**
+**1.4.2 · Windows x64 · C# / WPF · .NET Framework 4.8 · [MIT](LICENSE)**
 
 把角色、画风和动作分别存成卡片。下次选好三张卡，先检查要发出的文字和图片，再点「开始画」。角色卡可自动带上参考图，画师串和场景动作的例图只在本机展示。
 
@@ -46,7 +46,7 @@
 | --- | --- |
 | `src/App.cs`、`src/Main.xaml`、`src/Dialogs.cs` | 程序入口、主窗口、设置与预览 |
 | `src/Api.cs`、`src/Native.cs` | 聊天接口、原生请求、图片下载与 ZIP 读取 |
-| `src/Store.cs`、`src/Artists.cs`、`src/Library.cs`、`src/Reference.cs` | 本地数据、收藏库、图库与参考图处理 |
+| `src/Store.cs`、`src/Artists.cs`、`src/Library.cs`、`src/Reference.cs`、`src/TextCopy.cs` | 本地数据、收藏库、图库、参考图和剪贴板处理 |
 | `src/Icon.cs`、`src/Setup.cs` | 图标生成及安装、升级、卸载 |
 | `tests/Tests.cs` | 本机测试和模拟服务 |
 

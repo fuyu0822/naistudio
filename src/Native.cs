@@ -24,7 +24,15 @@ namespace NAIStudio
             var site=Api.Normalize(input);
             if(site.EndsWith(Route,StringComparison.OrdinalIgnoreCase)) site=site.Substring(0,site.Length-Route.Length).TrimEnd('/');
             if(site.EndsWith("/chat/completions",StringComparison.OrdinalIgnoreCase)) throw new ServiceException("原生模式请填站点根地址，去掉聊天接口路径。");
-            return Api.Normalize(site);
+            var root=Api.Normalize(site);
+            var path=new Uri(root).AbsolutePath.TrimEnd('/');
+            if(IsLoginPath(path)) throw new ServiceException("这里是网页登录地址。请填写站点提供的 API 根地址。");
+            return root;
+        }
+        internal static bool IsLoginPath(string path)
+        {
+            var last=path.TrimEnd('/').Split('/').Last().ToLowerInvariant();
+            return last=="login" || last=="signin" || last=="sign-in";
         }
         public string Model,Positive,Negative;
         public int Width,Height,Steps,Mode;
@@ -114,8 +122,43 @@ namespace NAIStudio
         }
     }
 
+    internal sealed class NativeRequestException : ServiceException
+    {
+        public readonly string Report;
+        public NativeRequestException(int code,string what,string advice,string summary)
+            :base("出图 POST · HTTP "+code+"　"+what+"。"+advice+"未自动重发。")
+        {
+            Report="你好，我用本站 API Key 通过 Authorization: Bearer 请求 POST /ai/generate-image，"+
+                "收到 HTTP "+code+"（"+summary+"）。客户端没有跟随跳转或重试。请问原生接口应填哪个 Base URL，支持 Bearer 认证吗？是否需要单独开通出图权限？谢谢！";
+        }
+    }
+
     internal sealed partial class Api
     {
+        // Never echo a Location header. Redirect targets may contain cookies or tokens.
+        internal static bool LoginRedirect(Uri current,Uri location)
+        {
+            Uri resolved;
+            return location!=null && Uri.TryCreate(current,location,out resolved)
+                && (resolved.Scheme=="https" || resolved.Scheme=="http")
+                && NativeSpec.IsLoginPath(resolved.AbsolutePath);
+        }
+        internal static string ProbeResult(int code,bool login,bool useProxy)
+        {
+            string route=useProxy?"系统代理设置":"直连";
+            string note=code>=300 && code<400 ? (login?"匿名检查跳到了登录页。":"站点返回跳转，未跟随。"):
+                code==405?"站点不支持 HEAD 检查。":code==404?"未找到此路径，请核对接口地址。":
+                code==401 || code==403?"站点限制匿名访问。":code==429?"请求受限，请稍后再试。":
+                code>=500?"站点暂时出错，请稍后再试。":"收到了站点响应。";
+            return "网络可达 · "+route+" · HTTP "+code+"　"+note+"（仅测 HEAD）";
+        }
+        internal static ServiceException NativeRedirect(int code,Uri current,Uri location)
+        {
+            bool login=LoginRedirect(current,location);
+            return new NativeRequestException(code,login?"带 Key 的出图请求跳到了登录页":"带 Key 的出图请求收到跳转",
+                login?"请核对本站 Key 和接口地址。":"请向站方确认最终接口地址。",
+                login?"跳转至登录页":"返回重定向");
+        }
         public static async Task<string> NativeProbe(string url,bool useProxy,CancellationToken cancel)
         {
             var uri=new Uri(NativeSpec.Root(url)+NativeSpec.Route);
@@ -128,11 +171,7 @@ namespace NAIStudio
                     using(var response=await client.SendAsync(req,HttpCompletionOption.ResponseHeadersRead,cancel))
                     {
                         int code=(int)response.StatusCode;
-                        var location=response.Headers.Location;
-                        bool login=code>=300 && code<400 && location!=null && new Uri(uri,location).AbsolutePath.TrimEnd('/').Equals("/login",StringComparison.OrdinalIgnoreCase);
-                        string result=login?"站点要求登录，已停止跳转。":code>=300 && code<400?"收到跳转，未跟随。":code==404?"请核对接口路径。":
-                            code==405?"服务端未开放 HEAD。":code==401 || code==403?"站点要求验证或限制访问。":"站点有响应。";
-                        return (useProxy?"系统代理设置":"直连")+" · HTTP "+code+"　"+result+"未验证密钥或出图权限。";
+                        return ProbeResult(code,code>=300 && code<400 && LoginRedirect(uri,response.Headers.Location),useProxy);
                     }
                 }
                 catch(OperationCanceledException)

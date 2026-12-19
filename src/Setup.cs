@@ -138,7 +138,7 @@ namespace NAIStudio
             using(var k=Registry.CurrentUser.CreateSubKey(Key))
             {
                 k.SetValue("DisplayName",Title);
-                k.SetValue("DisplayVersion","1.4.0");
+                k.SetValue("DisplayVersion","1.4.2");
                 k.SetValue("InstallLocation",Folder);
                 k.SetValue("DisplayIcon",Exe+",0");
                 k.SetValue("UninstallString","\""+Uninstaller+"\"");

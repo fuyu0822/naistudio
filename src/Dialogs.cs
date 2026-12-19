@@ -75,11 +75,6 @@ namespace NAIStudio
             dialog.Content=p;
             return p;
         }
-        static void CopyText(Window w,string value,TextBlock feedback)
-        {
-            try { Clipboard.SetText(value); feedback.Text="已复制到剪贴板。"; }
-            catch { Alert(w,"剪贴板暂时不可用，请稍后再试。"); }
-        }
         void OpenDirectory(Window w,string folder)
         {
             try
@@ -182,6 +177,16 @@ namespace NAIStudio
             var pull=ActionButton("拉取模型",null,"Soft");
             var count=Text("",14,"Sub");
             stack.Children.Add(Row(test,pull,count));
+            var diagnostics=new StackPanel();
+            var keyStatus=Text("",14,"Ink",true);
+            keyStatus.Name="LocalKeyState";
+            var next=Text("保存后点「开始画」才会带 Key 请求出图，可能计费。",13,"Sub");
+            next.Margin=new Thickness(0,4,0,0);
+            diagnostics.Children.Add(keyStatus);
+            diagnostics.Children.Add(next);
+            var keyPanel=new Border {Child=diagnostics,Background=Color("Mint"),Padding=new Thickness(14,10,14,10),
+                CornerRadius=new CornerRadius(10),Margin=new Thickness(0,12,0,0)};
+            stack.Children.Add(keyPanel);
             var info=Text("",14,"Sub");
             info.Name="ConnectionStatus";
             info.Margin=new Thickness(0,13,0,10);
@@ -198,6 +203,37 @@ namespace NAIStudio
             Endpoint profile=null;
             List<string> list=null;
             string cacheUrl="";
+            Action keyState=()=>{
+                keyPanel.Visibility=Visible(native);
+                if(!native) return;
+                var entered=password.Password;
+                if(password.Password.Length>0) hint.Text="两种模式分开保存密钥。请勿把官方密钥交给第三方。";
+                keyStatus.Foreground=Color("Ink");
+                if(String.IsNullOrWhiteSpace(entered)) keyStatus.Text="API Key 未填写，仍可单独测试网络。";
+                else
+                {
+                    try
+                    {
+                        keyStatus.Text=Api.CleanKey(entered)==entered.Trim()?"API Key 已填写，网络测试不会发送或验证它。":
+                            "已识别 Bearer 前缀，保存时会自动去掉。密钥尚未验证。";
+                    }
+                    catch(ServiceException ex) { keyStatus.Text=ex.Message; keyStatus.Foreground=Brushes.Firebrick; }
+                }
+            };
+            password.PasswordChanged+=(s,e)=>{
+                if(reading) return;
+                if(!native && password.Password.Length>0) hint.Text="密钥由当前 Windows 账户加密保存。更换站点需重新填写。";
+                keyState();
+            };
+            Action resetProbe=()=>{
+                if(native && !reading)
+                {
+                    info.Foreground=Color("Sub");
+                    info.Text="网络测试可选。可直接保存设置，回到主页选模型。";
+                }
+            };
+            proxy.Checked+=(s,e)=>resetProbe();
+            proxy.Unchecked+=(s,e)=>resetProbe();
             Action choose=()=>{
                 native=protocol.SelectedIndex==1;
                 profile=native?db.Settings.NativeSite:db.Settings;
@@ -214,9 +250,10 @@ namespace NAIStudio
                 pull.Visibility=Visible(!native);
                 count.Text=native?"内置 V5 / V4.5，实际可用性由站点决定。":"已缓存 "+list.Count+" 个模型";
                 info.Foreground=Color("Sub");
-                info.Text=native?"测试网络只发 HEAD，不发 Key 或图片。保存后可在主页选模型。":
+                info.Text=native?"网络测试可选。可直接保存设置，回到主页选模型。":
                     first?"可以先保存目录，稍后再设置接口。":"测试连接只读取模型列表，拉取后点「保存设置」生效。";
                 reading=false;
+                keyState();
             };
             protocol.SelectionChanged+=(s,e)=>choose();
             official.Click+=(s,e)=>url.Text=NativeSpec.OfficialSite;
@@ -228,7 +265,7 @@ namespace NAIStudio
                     hint.Text="地址已变化，请重新填写这个站点的 API Key。";
                 }
                 if(!native) count.Text=url.Text.Trim().TrimEnd('/')==cacheUrl?"已缓存 "+list.Count+" 个模型":"请重新拉取模型";
-                info.Text=native?"测试网络不发密钥，不会生成图片。模型可在保存后选择。":"拉取模型后请保存设置。";
+                info.Text=native?"网络测试可选。可直接保存设置，回到主页选模型。":"拉取模型后请保存设置。";
                 info.Foreground=Color("Sub");
             };
             choose();
@@ -274,7 +311,7 @@ namespace NAIStudio
                 {
                     string site=String.IsNullOrWhiteSpace(url.Text)?"":native?NativeSpec.Root(url.Text):Api.Normalize(url.Text);
                     string key=password.Password.Trim();
-                    if(key.Length>0) using(var api=new Api(site,key)) {}
+                    if(key.Length>0) { key=Api.CleanKey(key); using(var api=new Api(site,key)) {} }
                     string folder=directory.Text.Trim().Trim('"');
                     Store.CheckFolder(folder);
                     var models=native?NativeSpec.Models.ToList():site==cacheUrl?list:new List<string>();

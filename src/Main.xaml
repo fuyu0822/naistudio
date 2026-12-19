@@ -168,6 +168,7 @@
     <DockPanel Margin="0,20,0,20">
      <StackPanel DockPanel.Dock="Bottom" Margin="22,8,22,0">
       <TextBlock x:Name="Status" Style="{StaticResource Small}" TextWrapping="Wrap" MaxHeight="60" Margin="1,0,1,11" Text="准备就绪"/>
+      <Button x:Name="CopyApiHelp" Content="复制给站方的排查说明" Style="{StaticResource Soft}" Margin="0,0,0,10" HorizontalAlignment="Left" Visibility="Collapsed" ToolTip="只复制请求方式、状态码和问题，不含密钥、图片、网址或提示词。"/>
       <Button x:Name="Go" Style="{StaticResource Primary}" Height="54" FontSize="18">
        <StackPanel Orientation="Horizontal">
         <Path Fill="White" Data="M10,2 Q11.5,11 20,12 Q11.5,13.5 10,22 Q8.5,13.5 0,12 Q8.5,11 10,2 M19,0 Q19.5,4 23.5,4.5 Q19.5,5 19,9 Q18.5,5 14.5,4.5 Q18.5,4 19,0" Margin="0,0,10,0" VerticalAlignment="Center"/>

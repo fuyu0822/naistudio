@@ -151,12 +151,21 @@ namespace NAIStudio
             return u.IsAbsoluteUri && String.IsNullOrEmpty(u.UserInfo) &&
                 (u.Scheme == "https" || (u.Scheme == "http" && u.IsLoopback));
         }
+        public static string CleanKey(string input)
+        {
+            var key=(input??"").Trim();
+            if(key.StartsWith("Authorization:",StringComparison.OrdinalIgnoreCase))
+                key=key.Substring("Authorization:".Length).TrimStart();
+            if(key.StartsWith("Bearer ",StringComparison.OrdinalIgnoreCase)) key=key.Substring(7).TrimStart();
+            if(key.Equals("Bearer",StringComparison.OrdinalIgnoreCase) || key.Length==0 || key.Any(ch=>ch<33 || ch>126))
+                throw new ServiceException("请只填一行本站 API Key，不要粘贴网页 Cookie 或其他请求头。");
+            return key;
+        }
         public Api(string url, string token, int seconds = 900, bool useProxy=false)
         {
             address = Normalize(url);
             site = new Uri(address);
-            key = token.Trim();
-            if (key.Length == 0 || key.Any(ch => ch < 33 || ch > 126)) throw new ServiceException("请检查 API Key，不能留空或包含空格、换行。");
+            key = CleanKey(token);
             timeout = seconds;
             client = new HttpClient(new HttpClientHandler
             {
@@ -194,13 +203,19 @@ namespace NAIStudio
                                 int code = (int)rsp.StatusCode;
                                 if (code >= 300 && code < 400)
                                 {
-                                    if(native) throw new ServiceException("原生接口返回跳转，已停止。请核对站点 API 地址、本站 Key 及登录要求。");
+                                    if(native) throw NativeRedirect(code,url,rsp.Headers.Location);
                                     if (api || rsp.Headers.Location == null)
                                         throw new ServiceException("接口要求跳转。为保护密钥，请将设置改为最终接口根地址。");
                                     url = new Uri(url, rsp.Headers.Location);
                                     continue;
                                 }
+                                if(native && (code==401 || code==403))
+                                    throw new NativeRequestException(code,code==401?"站点未接受出图凭据":"站点拒绝出图请求",
+                                        code==401?"请核对本站 API Key。":"请检查站点访问限制和模型权限。","请求被拒绝");
                                 if (!rsp.IsSuccessStatusCode) throw new ServiceException(Friendly.Status(code));
+                                if(native && rsp.Content.Headers.ContentType!=null &&
+                                    String.Equals(rsp.Content.Headers.ContentType.MediaType,"text/html",StringComparison.OrdinalIgnoreCase))
+                                    throw new NativeRequestException(code,"收到网页，未收到 ZIP 图片包","请核对原生 API 地址。","返回 HTML 网页");
                                 int limit = api ? 64*1024*1024 : Pictures.Limit;
                                 if (rsp.Content.Headers.ContentLength > limit) throw new ServiceException("返回文件过大。单张图片上限 48 MB，接口回复上限 64 MB。");
                                 using (ct.Register(() => rsp.Dispose()))
