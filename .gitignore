@@ -1,0 +1,33 @@
+# Local builds and tools
+/bin/
+/obj/
+/.vs/
+/.vscode/
+/TestResults/
+/NAICheck_*/
+*.exe
+*.dll
+*.pdb
+*.user
+*.suo
+*.tmp
+*.log
+*.zip
+Thumbs.db
+.DS_Store
+
+# Local credentials, settings, cards, and generated images
+.env
+.env.*
+*.pem
+*.pfx
+*.key
+*.json
+history/
+references/
+artist-examples/
+scene-examples/
+NAI工作台/
+NAI_*.png
+NAI_*.jpg
+NAI_*.webp
